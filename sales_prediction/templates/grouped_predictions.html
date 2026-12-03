@@ -8,7 +8,7 @@
     <link rel="shortcut icon" href="https://i.postimg.cc/Hx573hMf/icon.png" type="image/x-icon">
     <link rel="stylesheet" href="{% static 'css/new_styles.css' %}">
     <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
-
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
 
 /* Container styling */
@@ -436,6 +436,7 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
         <h4><a class="nav-link" href="{% url 'blog_list' %}">Blog</a></h4>
     </div>
 </nav>
+
 <h2 style="text-align: center; font: https://fonts.google.com/specimen/Special+Gothic+Condensed+One" >  AI-Powered Sales Insights: Filter, Visualize & Predict</h2>
 
     <!-- Filter Input -->
@@ -459,8 +460,9 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
                     <th>Item</th>
                     <th>Location</th>
                     <th>Month</th>
+                    <th>Year</th>
                     <th>Total Sales</th>
-                    <th>Predicted Sales</th>
+                    <th>Predicted Sales Next Month</th>
                     <th>Difference</th> <!-- New Column Added -->
                     <th>Trend</th>
                 </tr>
@@ -472,7 +474,8 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
                     <td>{{ row.item }}</td>
                     <td>{{ row.location }}</td>
                     <td>{{ row.month }}</td>
-                    <td>Rs.{{ row.total_sales_value }}</td>
+                    <td>{{ row.year }}</td>
+                    <td>Rs.{{ row.total_sales_value }} </td>
                     <td>Rs.{{ row.Predicted_Sales }}</td>
                     <td>Rs.{{ row.Difference }} </td>
                      <!-- Difference Calculation -->
@@ -503,6 +506,8 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
 });
     </script>
 
+
+
    
 <!-- AI Features Section -->
 <div class="ai-features">
@@ -522,15 +527,15 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
                  {% endif %}
              </div>
  
-             AI-Powered Trend Explanation Button 
+              AI-Powered Trend Explanation Button 
              <form id="trend-form">
                  {% csrf_token %}
                  <button type="button" id="generate-trend-btn">🔍 Generate Trend Analysis</button>
                  <button type="button" id="clear-trend-btn" class="clear-btn">🗑️ Clear Analysis</button>
              </form>
-         </div>
+         </div> -->
  
-         JavaScript to Fetch AI Trend Analysis 
+         <!-- JavaScript to Fetch AI Trend Analysis 
          <script>
          document.addEventListener("DOMContentLoaded", function () {
              document.getElementById("generate-trend-btn").addEventListener("click", function () {
@@ -552,7 +557,7 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
                  })
                  .catch(error => console.error("Error fetching AI analysis:", error));
              });
-         });
+         }); 
  
  
          // Clear analysis button
@@ -584,9 +589,9 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
                          <button id="generateSummary" class="button generate-button">🔍 Generate an Sales Summary</button>
                          <button id="clearSummary" class="button clear-button">🗑️ Clear Summary</button>
                      </div>
-                 </div>
+                 </div> -->
  
-                  
+                 <!-- JavaScript 
                  <script>
                      document.getElementById("generateSummary").addEventListener("click", function() {
                          fetch("{% url 'ai_sales_summary' %}", {
@@ -610,8 +615,9 @@ style="background-color: #efeae3; font-family: Arial, sans-serif;">
                      document.getElementById("clearSummary").addEventListener("click", function() {
                          document.getElementById("aiSummaryText").innerText = "Click the button below to generate an AI-powered trend analysis.";
                      });
-                 </script>  -->
+                 </script> -->
 
+<!-- Your existing section -->
 
                 <!-- AI Business Insights Panel -->
                 <div id="businessInsightsContainer" class="dashboard-section">
@@ -1149,7 +1155,306 @@ document.getElementById("clearInventoryInsights").addEventListener("click", func
 .progress-fill.slow { background: #dc3545; }
 
 </style>
-            </div>    
+
+<!-- 🎯 Customer Segmentation Section -->
+<!-- 🎯 Customer Segmentation Section -->
+<div id="customerSegmentationSection" class="dashboard-section">
+    <h3>🎯 Customer Segmentation</h3>
+    <p id="segmentationStatusText">Click the button below to generate customer segments based on sales data.</p>
+
+    <div class="button-group">
+        <input type="text" id="locationFilter" placeholder="Enter location to filter (optional)" class="input-field" />
+        <button id="generateSegmentation" class="button generate-button">🔍 Generate Segmentation</button>
+        <button id="clearSegmentation" class="button clear-button">🗑️ Clear</button>
+    </div>
+
+    <!-- 📋 Segmentation Results Table -->
+    <div id="segmentationResults" style="display: none; margin-top: 20px;">
+        <h4>📋 Segmentation Summary</h4>
+        <table id="segmentationTable" class="segmentation-table">
+            <thead>
+                <tr>
+                    <th>Segment Label</th>
+                    <th>Category</th>
+                    <th>Location</th>
+                    <th>Average Sales Value</th>
+                    <th>Trend</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+
+        <!-- Collapsible section for all segmented customers -->
+        <button class="collapsible">📂 View All Segmented Customers</button>
+        <div class="content" id="allSegmentedCustomers"></div>
+    </div>
+</div>
+
+<!-- 🌟 JavaScript for Customer Segmentation -->
+<script>
+document.getElementById("generateSegmentation").addEventListener("click", function () {
+    const locationFilter = document.getElementById("locationFilter").value.trim();
+    let url = "{% url 'customer_segmentation' %}";  // Adjust your Django URL name here
+
+    if (locationFilter) {
+        url += "?filter_value=" + encodeURIComponent(locationFilter);
+    }
+
+    fetch(url)
+    .then(response => response.json())
+    .then(data => {
+        if (data.segmentation) {
+            document.getElementById("segmentationStatusText").innerHTML = "✅ Segmentation generated successfully.";
+            document.getElementById("segmentationResults").style.display = "block";
+            renderSegmentationTable(data.segmentation);
+        } else {
+            document.getElementById("segmentationStatusText").innerText = data.error || "No segmentation data found.";
+            document.getElementById("segmentationResults").style.display = "none";
+        }
+    })
+    .catch(error => {
+        console.error("Error fetching segmentation:", error);
+        document.getElementById("segmentationStatusText").innerText = "❌ Error generating segmentation.";
+        document.getElementById("segmentationResults").style.display = "none";
+    });
+});
+
+document.getElementById("clearSegmentation").addEventListener("click", function () {
+    document.getElementById("segmentationStatusText").innerText = "Click the button below to generate customer segments based on sales data.";
+    document.getElementById("segmentationResults").style.display = "none";
+    document.getElementById("locationFilter").value = "";
+});
+
+function renderSegmentationTable(segmentationData) {
+    const tableBody = document.getElementById("segmentationTable").querySelector("tbody");
+    tableBody.innerHTML = "";
+
+    const summaryMap = {};
+
+    segmentationData.forEach(item => {
+        const key = item.Segment_Label + "|" + item.category + "|" + item.location;
+
+        if (!summaryMap[key]) {
+            summaryMap[key] = {
+                segment_label: item.Segment_Label || "--",
+                category: item.category || "--",
+                location: item.location || "--",
+                total_sales: [],
+                trend_summary: []
+            };
+        }
+
+        summaryMap[key].total_sales.push(parseFloat(item.total_sales_value || 0));
+        summaryMap[key].trend_summary.push(item.Trend_Summary || "--");
+    });
+
+    for (const key in summaryMap) {
+        const entry = summaryMap[key];
+        const avgSales = (entry.total_sales.reduce((a, b) => a + b, 0) / entry.total_sales.length).toFixed(2);
+        const mostCommonTrend = mostFrequent(entry.trend_summary);
+
+        const row = `
+            <tr>
+                <td>${entry.segment_label}</td>
+                <td>${entry.category}</td>
+                <td>${entry.location}</td>
+                <td>${avgSales}</td>
+                <td>${mostCommonTrend}</td>
+            </tr>
+        `;
+        tableBody.innerHTML += row;
+    }
+
+    renderAllSegmentedCustomers(segmentationData);
+}
+
+function mostFrequent(array) {
+    const freq = {};
+    let max = 0;
+    let result = "--";
+
+    for (const item of array) {
+        freq[item] = (freq[item] || 0) + 1;
+        if (freq[item] > max) {
+            max = freq[item];
+            result = item;
+        }
+    }
+
+    return result;
+}
+
+function renderAllSegmentedCustomers(segmentationData) {
+    const container = document.getElementById("allSegmentedCustomers");
+    container.innerHTML = `
+        <canvas id="salesChart" style="max-height: 400px;"></canvas>
+        <canvas id="segmentChart" style="max-height: 300px; margin-top: 30px;"></canvas>
+    `;
+
+    const labels = segmentationData.map(item => `${item.Segment_Label} (${item.location})`);
+    const totalSales = segmentationData.map(item => parseFloat(item.total_sales_value || 0));
+    const predictedSales = segmentationData.map(item => parseFloat(item.Predicted_Sales || 0));
+    const trends = segmentationData.map(item => item.Trend_Summary || "Neutral");
+
+    // 🎯 1st Chart: Sales Comparison
+    new Chart(document.getElementById('salesChart'), {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Total Sales',
+                    backgroundColor: '#4caf50',
+                    data: totalSales
+                },
+                {
+                    label: 'Predicted Sales',
+                    backgroundColor: '#f44336',
+                    data: predictedSales
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            scales: {
+                x: { title: { display: true, text: 'Segments' } },
+                y: { title: { display: true, text: 'Sales Value' } }
+            }
+        }
+    });
+
+    // 🎯 2nd Chart: Trend Distribution
+    const trendCounts = {};
+    trends.forEach(trend => {
+        trendCounts[trend] = (trendCounts[trend] || 0) + 1;
+    });
+
+    new Chart(document.getElementById('segmentChart'), {
+        type: 'pie',
+        data: {
+            labels: Object.keys(trendCounts),
+            datasets: [{
+                backgroundColor: ['#4caf50', '#f44336', '#ffc107', '#2196f3', '#9c27b0'],
+                data: Object.values(trendCounts)
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: {
+                    position: 'bottom'
+                }
+            }
+        }
+    });
+}
+
+// Collapsible functionality
+var coll = document.getElementsByClassName("collapsible");
+for (let i = 0; i < coll.length; i++) {
+    coll[i].addEventListener("click", function() {
+        this.classList.toggle("active");
+        var content = this.nextElementSibling;
+        content.style.display = (content.style.display === "block") ? "none" : "block";
+    });
+}
+</script>
+
+<!-- 🎨 CSS for Customer Segmentation Section (same style) -->
+<style>
+     .input-field {
+            padding: 8px;
+            width: 100%;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            border: 1px solid #ccc;
+        }
+        .segmentation-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        .segmentation-table th, .segmentation-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+        }
+        .segmentation-table th {
+            background-color: #007BFF;
+            color: white;
+        }
+        .segmentation-table tr:nth-child(even) {
+            background-color: #f2f2f2;
+        }
+        .segmentation-table tr:hover {
+            background-color: #ddd;
+        }
+        .segmented-customer {
+            background: #ffffff;
+            border: 1px solid #e0e0e0;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+            border-radius: 10px;
+            padding: 15px 20px;
+            margin-bottom: 15px;
+            font-size: 15px;
+            line-height: 1.8;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .segmented-customer:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+        }
+        .segmented-customer b {
+            color: #333;
+        }
+        .segmented-customer br {
+            margin-bottom: 5px;
+        }
+        .button-group {
+            margin-bottom: 20px;
+        }
+        .button {
+            padding: 10px 15px;
+            margin-right: 10px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            background-color: #007BFF;
+            color: white;
+            font-size: 14px;
+        }
+        .button.clear-button {
+            background-color: #f44336;
+        }
+        .dashboard-section {
+            padding: 20px;
+            background: #f9f9f9;
+            margin: 20px;
+            border-radius: 10px;
+        }
+        .collapsible {
+            background-color: #5915f7;
+            color: #444;
+            cursor: pointer;
+            padding: 14px;
+            width: 100%;
+            border: none;
+            text-align: left;
+            outline: none;
+            font-size: 16px;
+            margin-top: 20px;
+            border-radius: 5px;
+        }
+        .active, .collapsible:hover {
+            background-color: #06a006;
+        }
+        .content {
+            padding: 0 18px;
+            display: none;
+            overflow: hidden;
+        }
+</style>
+
+</div>    
 
 
             <div>

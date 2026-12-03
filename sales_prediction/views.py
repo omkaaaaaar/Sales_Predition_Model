@@ -153,121 +153,224 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
 
+
+def auto_select_features_and_target(df):
+    numeric_cols = df.select_dtypes(include=["int64", "float64"]).columns.tolist()
+    
+    if not numeric_cols:
+        return None, None
+
+    selected_features = []
+    target_column = None
+
+    # Step 1: Try detecting target by keyword
+    keywords = ["sales", "revenue", "amount", "profit", "target"]
+    for col in df.columns:
+        if any(key in col.lower() for key in keywords):
+            target_column = col
+            break
+
+    # Step 2: If no keyword match, pick the numeric column with the highest variance
+    if not target_column:
+        variances = df[numeric_cols].var()
+        if not variances.empty:
+            target_column = variances.idxmax()
+
+    # Step 3: Define selected features (exclude target)
+    if target_column:
+        selected_features = [col for col in numeric_cols if col != target_column]
+
+    # Step 4: Final validation
+    if not selected_features:
+        return None, None
+
+    return selected_features, target_column
+
+
+
 def csv_grouped(request):
-    available_columns = []  # Store available columns
+    available_columns = []
 
     if request.method == "POST":
         csv_file = request.FILES.get("file")
-        selected_features = request.POST.get("features", "").split(",")
-        target_column = request.POST.get("target", "")
 
         if not csv_file:
-            return render(request, "upload.html", {"error": "No file uploaded"})
-
-        # Save uploaded file
-        fs = FileSystemStorage()
-        filename = fs.save(csv_file.name, csv_file)
-        file_path = fs.path(filename)
+            return render(request, "upload.html", {
+                "error": "No file uploaded."
+            })
 
         try:
-            # Load CSV data
-            df = pd.read_csv(file_path)
+            # Read the uploaded CSV first
+            df = pd.read_csv(csv_file)
 
             if df.empty:
-                return render(request, "upload.html", {"error": "CSV file is empty."})
+                return render(request, "upload.html", {
+                    "error": "CSV file is empty."
+                })
 
-            # Store column names for selection
             available_columns = df.columns.tolist()
 
-            # Check if user selected features and target
-            if not selected_features or not target_column:
-                return render(
-                    request,
-                    "upload.html",
-                    {"available_columns": available_columns, "error": "Select features and target."},
+            # Read manually entered features and target
+            features_input = request.POST.get("features", "").strip()
+            target_column = request.POST.get("target", "").strip()
+
+            # Use manual selection if provided
+            if features_input and target_column:
+                selected_features = [
+                    col.strip()
+                    for col in features_input.split(",")
+                    if col.strip()
+                ]
+            else:
+                # Otherwise, automatically detect features and target
+                selected_features, target_column = (
+                    auto_select_features_and_target(df)
                 )
+
+            # Validate feature and target selection
+            if not selected_features or not target_column:
+                return render(request, "upload.html", {
+                    "available_columns": available_columns,
+                    "error": "Could not detect features/target. Please enter them manually."
+                })
+
+            missing_columns = [
+                col for col in selected_features + [target_column]
+                if col not in df.columns
+            ]
+
+            if missing_columns:
+                return render(request, "upload.html", {
+                    "available_columns": available_columns,
+                    "error": f"Columns not found in CSV: {', '.join(missing_columns)}"
+                })
+
+            if target_column in selected_features:
+                return render(request, "upload.html", {
+                    "available_columns": available_columns,
+                    "error": "Target column cannot also be a feature."
+                })
 
             # Encode categorical columns
             label_encoders = {}
-            for col in df.select_dtypes(include=["object"]).columns:
-                le = LabelEncoder()
-                df[col] = le.fit_transform(df[col])
-                label_encoders[col] = le
 
-            # Prepare data for training
+            for col in selected_features + [target_column]:
+                if df[col].dtype == "object":
+                    le = LabelEncoder()
+                    df[col] = le.fit_transform(df[col].astype(str))
+                    label_encoders[col] = le
+
+            # Prepare training data
             X = df[selected_features]
             y = df[target_column]
 
-            # Train-test split
-            X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-
             # Train model
-            model = RandomForestRegressor(n_estimators=100, random_state=42)
-            model.fit(X_train, y_train)
+            model = RandomForestRegressor(
+                n_estimators=100,
+                random_state=42
+            )
+            model.fit(X, y)
 
-            # Predict sales
+            # Generate predictions
             df["Predicted Sales"] = model.predict(X)
 
             # Decode categorical columns
-            for col in label_encoders:
-                df[col] = label_encoders[col].inverse_transform(df[col])
+            for col, le in label_encoders.items():
+                df[col] = le.inverse_transform(df[col].astype(int))
 
-            # Add trend column (increase/decrease)
+            # Add trend column
             df["Trend"] = df.apply(
-                lambda row: "🟢 Increasing" if row["Predicted Sales"] > row[target_column] else "🔴 Decreasing", axis=1
+                lambda row: (
+                    "🟢 Increasing"
+                    if row["Predicted Sales"] > row[target_column]
+                    else "🔴 Decreasing"
+                ),
+                axis=1
             )
 
-            # Convert to list of dictionaries for rendering
             csv_data = df.to_dict(orient="records")
 
-            print(csv_data)
-
-            return render(
-                request,
-                "sample.html",
-                {"csv_data": csv_data, "selected_features": selected_features, "target_column": target_column},
-            )
+            return render(request, "sample.html", {
+                "csv_data": csv_data,
+                "selected_features": selected_features,
+                "target_column": target_column
+            })
 
         except Exception as e:
-            return render(request, "upload.html", {"error": f"Error processing CSV: {str(e)}"})
+            return render(request, "upload.html", {
+                "available_columns": available_columns,
+                "error": f"Error processing CSV: {str(e)}"
+            })
 
-    return render(request, "upload.html", {"available_columns": available_columns})
+    return render(request, "upload.html", {
+        "available_columns": available_columns
+    })
 
+
+from django.shortcuts import render
+from django.core.files.storage import FileSystemStorage
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder
+from sklearn.ensemble import RandomForestRegressor
+import calendar
 
 def csv_grouped_view(request):
-    available_columns = []  # Store available columns
+    available_columns = []
 
     if request.method == "POST":
         csv_file = request.FILES.get("file")
-        selected_features = request.POST.get("features", "").split(",")
-        target_column = request.POST.get("target", "")
 
         if not csv_file:
             return render(request, "upload.html", {"error": "No file uploaded"})
 
-        # Save uploaded file
         fs = FileSystemStorage()
         filename = fs.save(csv_file.name, csv_file)
         file_path = fs.path(filename)
 
         try:
-            # Load CSV data
             df = pd.read_csv(file_path)
 
             if df.empty:
                 return render(request, "upload.html", {"error": "CSV file is empty."})
 
-            # Store column names for selection
             available_columns = df.columns.tolist()
+            
+            # Check if there's a year column, or create one from a date column if it exists
+            if "year" not in [col.lower() for col in df.columns]:
+                date_columns = [col for col in df.columns if any(date_key in col.lower() for date_key in ['date', 'time', 'period'])]
+                if date_columns:
+                    try:
+                        # Attempt to extract year from the first date column found
+                        df['year'] = pd.to_datetime(df[date_columns[0]]).dt.year
+                        available_columns.append('year')
+                    except:
+                        pass
+            
             request.session["available_columns"] = available_columns
 
-            # Check if user selected features and target
-            if not selected_features or not target_column:
-                return render(
-                    request,
-                    "upload.html",
-                    {"available_columns": available_columns, "error": "Select features and target."},
-                )
+            # Auto feature and target detection
+            numeric_cols = df.select_dtypes(include=["number"]).columns.tolist()
+            target_column = next((col for col in numeric_cols if any(key in col.lower() for key in ['sales', 'revenue', 'amount'])), None)
+
+            if not target_column:
+                return render(request, "upload.html", {
+                    "available_columns": available_columns,
+                    "error": "Could not auto-detect a suitable target column. Please select manually."
+                })
+
+            features = [col for col in numeric_cols if col != target_column]
+
+            # Auto-select top features using Random Forest
+            X_temp = df[features]
+            y_temp = df[target_column]
+
+            rf_selector = RandomForestRegressor(n_estimators=100, random_state=42)
+            rf_selector.fit(X_temp, y_temp)
+
+            importances = rf_selector.feature_importances_
+            sorted_indices = sorted(zip(importances, features), reverse=True)
+            selected_features = [feature for _, feature in sorted_indices[:5]]
 
             # Encode categorical columns
             label_encoders = {}
@@ -276,84 +379,102 @@ def csv_grouped_view(request):
                 df[col] = le.fit_transform(df[col])
                 label_encoders[col] = le
 
-            # Prepare data for training
             X = df[selected_features]
             y = df[target_column]
 
-            # Store selected features, target column, and preprocessed data in session
             request.session["selected_features"] = selected_features
             request.session["target_column"] = target_column
 
+            # Print to console for debugging
+            print("Selected Features:", selected_features)
+            print("Target Column:", target_column)
+
             # Train-test split
             X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-
-            # Train model
             model = RandomForestRegressor(n_estimators=100, random_state=42)
             model.fit(X_train, y_train)
 
-            # Predict sales
             df["Predicted_Sales"] = model.predict(X)
 
-            # Decode categorical columns
+            # Decode back the categorical columns
             for col in label_encoders:
                 df[col] = label_encoders[col].inverse_transform(df[col])
 
-            # Add trend column (increase/decrease)
+            # Add trend column
             df["Trend"] = df.apply(
                 lambda row: "🟢 Increasing" if row["Predicted_Sales"] > row[target_column] else "🔴 Decreasing",
                 axis=1
             )
 
-            # Dynamically detect grouping columns
-            group_by_columns = [col for col in ["category", "item", "location", "month"] if col in df.columns]
+            # Updated grouping logic to include year
+            group_by_columns = [col for col in ["category", "item", "location", "year", "month"] if col in df.columns]
 
             if not group_by_columns:
-                return render(
-                    request,
-                    "upload.html",
-                    {"error": "No valid columns found for grouping. Ensure your CSV has at least one of: category, item, location, month."},
-                )
+                return render(request, "upload.html", {
+                    "available_columns": available_columns,
+                    "error": "No valid columns for grouping. Ensure your CSV has one of: category, item, location, month, year"
+                })
 
-            # Group data dynamically
             grouped_data = df.groupby(group_by_columns).agg(
                 total_sales_value=(target_column, 'sum'),
                 Predicted_Sales=('Predicted_Sales', 'sum')
             ).reset_index()
-            
-            # Convert Predicted_Sales to integer (whole number)
+
+            # Process month and year columns
+            month_col = None
+            year_col = None
+
+            for col in grouped_data.columns:
+                if col.lower() == "month":
+                    month_col = col
+                elif col.lower() == "year":
+                    year_col = col
+
+            # Convert numeric month to month name
+            if month_col:
+                grouped_data[month_col] = grouped_data[month_col].apply(
+                    lambda x: calendar.month_name[int(x)] if str(x).isdigit() and 1 <= int(x) <= 12 else x
+                )
+
+            # Create a month-year column if both exist
+            if month_col and year_col:
+                grouped_data['month_year'] = grouped_data.apply(
+                    lambda row: f"{row[month_col]} {row[year_col]}", axis=1
+                )
+                # Reorder columns to put month_year at the beginning
+                cols = grouped_data.columns.tolist()
+                cols.remove('month_year')
+                cols.insert(0, 'month_year')
+                grouped_data = grouped_data[cols]
+
             grouped_data["Predicted_Sales"] = grouped_data["Predicted_Sales"].astype(int)
 
-
-            # Add Trend Column (Increase/Decrease) after grouping
             grouped_data["Trend"] = grouped_data.apply(
-                lambda row: "🟢 Increasing" if row["total_sales_value"] > row["Predicted_Sales"] else "🔴 Decreasing",
+                lambda row: "🔴 Decreasing" if row["total_sales_value"] > row["Predicted_Sales"] else "🟢 Increasing",
                 axis=1
             )
 
-            # Add Difference column (Actual Sales - Predicted Sales) and ensure it's an integer
-            # Calculate Difference and ensure it's always positive
-            grouped_data["Difference"] = (grouped_data["total_sales_value"] - grouped_data["Predicted_Sales"]).astype(int)
+            grouped_data["Difference"] = (grouped_data["total_sales_value"] - grouped_data["Predicted_Sales"]).abs().astype(int)
 
-            # Convert Difference to absolute value to remove negative signs
-            grouped_data["Difference"] = grouped_data["Difference"].abs()
-            # Convert to list of dictionaries for rendering
             grouped_data_list = grouped_data.to_dict(orient="records")
-            print(grouped_data_list)
-            # Store the processed grouped data in session
-            request.session["grouped_data"] = grouped_data_list  
-            print(grouped_data.head())  # Debugging: Check if Difference column exists
 
-            return render(
-                request,
-                "grouped_predictions.html",
-                {
-                    "grouped_data": grouped_data_list,
-                    "available_columns": available_columns,
-                },
-            )
+            # Store the initial grouped results for analytics features
+            request.session["grouped_data"] = grouped_data_list
+            request.session["debug_filtered_data"] = grouped_data_list
+            request.session["filtered_data"] = grouped_data_list
+
+            request.session.modified = True
+
+            return render(request, "grouped_predictions.html", {
+                "grouped_data": grouped_data_list,
+                "available_columns": available_columns,
+            })
 
         except Exception as e:
-            return render(request, "upload.html", {"error": f"Error processing CSV: {str(e)}"})
+            return render(request, "upload.html", {
+                "available_columns": available_columns,
+                "error": f"Error processing CSV: {str(e)}"
+            })
 
     return render(request, "upload.html", {"available_columns": available_columns})
 
@@ -382,6 +503,7 @@ def filter_predictions(request):
 
     # ✅ Store filtered data in session for verification
     request.session["debug_filtered_data"] = filtered_data
+    request.session["filtered_data"] = filtered_data
     request.session.modified = True
 
     # ✅ Convert filtered data to DataFrame
@@ -416,8 +538,6 @@ def filter_predictions(request):
         "grouped_predictions.html",
         {"grouped_data": filtered_data, "chart_html": chart_html}
     )
-
-
 
 
 def visualize_filtered_data(request):
@@ -547,10 +667,6 @@ def generate_trend_explanation(request):
     request.session["trend_explanation"] = ai_explanation
 
     return JsonResponse({"trend_explanation": ai_explanation})
-
-
-
-
 
 
 # Load API key from environment variable
@@ -703,7 +819,6 @@ def ai_business_insights(request):
 
 
 
-
 def customer_segmentation(request):
     try:
         # ✅ Get filtered data from session (fixing key name)
@@ -759,11 +874,11 @@ def customer_segmentation(request):
 
         # ✅ Assign meaningful segment labels
         def assign_segment_label(row):
-            if row["total_sales_value"] > 2e7 and row["Difference"] > 1e5:
-                return "High-Value Customers"
-            elif row["total_sales_value"] > 1e7:
+            if row["total_sales_value"] > 20000 and row["Difference"] > 100:
+               return "High-Value Customers"
+            elif row["total_sales_value"] > 10000:
                 return "Moderate Buyers"
-            elif row["total_sales_value"] < 5e6:
+            elif row["total_sales_value"] < 5000:
                 return "Low-Value Customers"
             elif row["Trend"] == "🟢 Increasing":
                 return "Growth Potential"
@@ -804,7 +919,6 @@ def customer_segmentation(request):
     except Exception as e:
         print(f"❌ Unexpected Error: {str(e)}")
         return JsonResponse({"error": f"Unexpected error: {str(e)}"}, status=500)
-
 
 
 def confidence_score(request):
@@ -945,78 +1059,7 @@ def ai_inventory_optimization(request):
 
 
 
-
 #################################################################################################
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def upload_file(request):
@@ -1092,8 +1135,6 @@ def upload_file(request):
         return render(request, 'results.html', {'predictions': prediction_results})
 
     return render(request, 'upload.html')
-
-
 
 #Grouped by Code
 
@@ -1226,16 +1267,8 @@ def upload_file_group_by(request):
         })
     return render(request, 'upload.html')
 
-
-
-
-
-
 def results(request):
     return render(request,'results.html')
-
-
-
 
 def download_predictions(request):
     if request.method == 'POST':
@@ -1254,7 +1287,6 @@ def download_predictions(request):
         grouped_data.to_csv(response, index=False)
         return response
 
-
 def download_sample_csv(request):
     # Define the path to the CSV file based on the provided location
     file_path = os.path.join('sales_prediction', 'new_data_file.csv')
@@ -1268,13 +1300,11 @@ def download_sample_csv(request):
     else:
         raise Http404("Sample CSV file not found.")
 
-
 def index(request):
     return render(request,'index.html')
 
 def sample(request):
     return render(request,'sample.html')
-
 
 def signup_view(request):
     if request.method == 'POST':
@@ -1288,8 +1318,6 @@ def signup_view(request):
     else:
         form = SignupForm()
     return render(request, 'signup.html', {'form': form})
-
-
 
 def login_view(request):
     print("Login view accessed")
@@ -1321,10 +1349,8 @@ def login_view(request):
 
     return render(request, 'login.html', {'form': form})
 
-
 def about(request):
     return render(request,'about.html')
-
 
 def contact(request):
     success_message = None  # Initialize message as None
@@ -1347,7 +1373,6 @@ def contact(request):
 
     return render(request, 'contact_us.html', {'form': form, 'success_message': success_message})
 
-
 # Decorator to check if the user is an admin
 def is_admin(user):
     return user.is_authenticated and user.role == 'admin'
@@ -1358,8 +1383,6 @@ def admin_view(request):
     users = CustomUser.objects.all()  # Fetch all users
 
     return render(request, 'admin.html', {'contacts': contacts, 'users': users})
-
-
 
 def forgot_password_view(request):
     User = get_user_model()  # Get the CustomUser model
@@ -1406,8 +1429,6 @@ def forgot_password_view(request):
         form = ResetPasswordForm()
 
     return render(request, 'forgot_password.html', {'form': form})
-
-
 
 def blog_list(request):
     """View to display all published blog posts."""
